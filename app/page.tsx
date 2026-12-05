@@ -31,6 +31,7 @@ import {
 import { DEFAULT_STATE, dateKey, exportState, loadState, normalizeState, saveState } from "@/lib/storage";
 import { mealNutritionBasis, nutritionForMeal, resizeMealEntry } from "@/lib/nutrition";
 import { matchesFoodTags } from "@/lib/food-filters";
+import { dailyMenuPriority } from "@/lib/food-order";
 import { addOnsForFood, missingAddOnNutrition } from "@/lib/customization";
 import { CHARLES_MARKET_FOODS, CHARLES_MARKET_MENU_URL } from "@/lib/catalog";
 import { fetchTodayMenu, NUTRISLICE_LOCATIONS, type MenuLocation } from "@/lib/nutrislice";
@@ -63,6 +64,7 @@ const FOOD_TAG_FILTERS = [
 ] as const;
 
 const FOOD_SORT_OPTIONS = [
+  { value: "daily", label: "Daily menu first" },
   { value: "logged", label: "Most logged" },
   { value: "protein-desc", label: "Highest protein" },
   { value: "protein-asc", label: "Lowest protein" },
@@ -237,6 +239,7 @@ function sortFoodsByUsage(foods: Food[], usage: FoodUsageMap): Food[] {
 }
 
 function sortFoods(foods: Food[], usage: FoodUsageMap, sortBy: string) {
+  if (sortBy === "daily") return [...foods].sort((left, right) => dailyMenuPriority(left) - dailyMenuPriority(right));
   if (sortBy === "logged") return sortFoodsByUsage(foods, usage);
   const [key, direction] = sortBy.split("-") as [keyof Nutrition, "asc" | "desc"];
   return [...foods].sort((left, right) => {
@@ -770,7 +773,7 @@ function FoodsView({ foods: sourceFoods, partial, locations, onRetry, menuStatus
   const [query, setQuery] = useState("");
   const [location, setLocation] = useState("all");
   const [tagFilters, setTagFilters] = useState<string[]>([]);
-  const [sortBy, setSortBy] = useState("logged");
+  const [sortBy, setSortBy] = useState("daily");
   const foods = sortFoods(sourceFoods.filter((food) => {
     const matchQuery = !query || `${food.name} ${food.description} ${food.tags.join(" ")}`.toLowerCase().includes(query.toLowerCase());
     return matchQuery && (location === "all" || food.locationId === location) && matchesFoodTags(food, tagFilters);
@@ -787,7 +790,7 @@ function FoodsView({ foods: sourceFoods, partial, locations, onRetry, menuStatus
       <TagFilterMenu selected={tagFilters} onChange={setTagFilters} />
       <label className="select-field sort-select"><select aria-label="Sort foods" value={sortBy} onChange={(event) => setSortBy(event.target.value)}>{FOOD_SORT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select><ChevronDown size={15} /></label>
     </section>
-    <div className="catalog-meta"><span>{foods.length} items available · {menuStatus === "live" ? "live Hopkins menu" : menuStatus === "cached" ? "saved Hopkins menu" : "menu pending"}</span><span>{sortBy === "logged" ? (foodUsage.size ? "Most logged first · " : "Alphabetical until you log food · ") : `${FOOD_SORT_OPTIONS.find((option) => option.value === sortBy)?.label} · `}{fetchedLabel} · Nutrition values per serving</span></div>
+    <div className="catalog-meta"><span>{foods.length} items available · {menuStatus === "live" ? "live Hopkins menu" : menuStatus === "cached" ? "saved Hopkins menu" : "menu pending"}</span><span>{sortBy === "logged" ? (foodUsage.size ? "Most logged first · " : "Menu order until you log food · ") : `${FOOD_SORT_OPTIONS.find((option) => option.value === sortBy)?.label} · `}{fetchedLabel} · Nutrition values per serving</span></div>
     {!foods.length && <div className="empty-state card"><Search size={24} /><strong>{menuStatus === "loading" ? "Loading Hopkins menus…" : menuStatus === "unavailable" ? "Menus are temporarily unavailable" : "No matching foods for this date"}</strong><span>Try another date or location, clear the dietary filters, or check the official menu above.</span></div>}
     <section className="food-grid">{foods.map((food) => <CatalogFoodCard key={food.id} food={food} loggedCount={foodUsageFor(food, foodUsage)?.count ?? 0} saved={favoriteFoods.some((item) => item.id === food.id)} onAdd={() => onOpenAdd(undefined, food)} onToggleFavorite={() => onToggleFavorite(food.id)} />)}</section>
   </>;
@@ -809,7 +812,7 @@ function CatalogFoodCard({ food, loggedCount, saved, onAdd, onToggleFavorite }: 
 
 function AddFoodModal({ foods, allFoods, locations, menuStatus, meal, query, location, tagFilters, selectedFood, servings, foodUsage, setQuery, setLocation, setTagFilters, setMeal, setSelectedFood, setServings, onAdd, onClose, onToggleFavorite, favoriteIds }: { foods: Food[]; allFoods: Food[]; locations: MenuLocation[]; menuStatus: "loading" | "live" | "cached" | "unavailable"; meal: MealName; query: string; location: string; tagFilters: string[]; selectedFood: Food | null; servings: number; foodUsage: FoodUsageMap; setQuery: (value: string) => void; setLocation: (value: string) => void; setTagFilters: (value: string[]) => void; setMeal: (value: MealName) => void; setSelectedFood: (food: Food | null) => void; setServings: (value: number) => void; onAdd: (addOns: MealAddOn[]) => void; onClose: () => void; onToggleFavorite: (foodId: string) => void; favoriteIds: string[] }) {
   const [selectedAddOns, setSelectedAddOns] = useState<Record<string, number>>({});
-  const [sortBy, setSortBy] = useState("logged");
+  const [sortBy, setSortBy] = useState("daily");
   const addOnOptions = selectedFood ? addOnsForFood(selectedFood, allFoods) : [];
   const chosenAddOns = addOnOptions.filter((addOn) => (selectedAddOns[addOn.id] ?? 0) > 0).map((addOn) => ({ ...addOn, quantity: selectedAddOns[addOn.id] }));
   const selectedNutrition = selectedFood ? nutritionForMeal(selectedFood, servings, chosenAddOns) : null;
